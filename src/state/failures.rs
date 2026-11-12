@@ -1,6 +1,7 @@
 //! Failures injected at runtime through the `/control/failures` endpoint, e.g. to open and close
 //! a router's circuit breaker during a load test.
 use apollo_configuration::types::Duration;
+use opentelemetry::{KeyValue, metrics::Gauge};
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -31,29 +32,49 @@ impl fmt::Display for Failure {
 /// The failure set for each subgraph, keyed by the name in its `/<subgraph name>` route.
 ///
 /// Held in process memory only: a restart clears every failure, and replicas don't share them.
-#[derive(Default)]
 pub struct Failures {
     by_subgraph: RwLock<HashMap<String, Failure>>,
+    /// `subgraph_mock.injected_failure.active`
+    active: Gauge<u64>,
+}
+
+impl Default for Failures {
+    fn default() -> Self {
+        Self {
+            by_subgraph: RwLock::default(),
+            active: active_gauge(),
+        }
+    }
 }
 
 impl Failures {
+    /// Rebuilds the gauge from whichever meter provider is currently installed.
+    pub(super) fn rebuild_metrics(&mut self) {
+        self.active = active_gauge();
+    }
+
     /// Sets `failure` for `subgraph`, replacing any failure already set for it.
     pub fn set(&self, subgraph: &str, failure: Failure) {
-        self.by_subgraph
+        let mut by_subgraph = self
+            .by_subgraph
             .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(subgraph.to_owned(), failure);
+            .unwrap_or_else(PoisonError::into_inner);
+        by_subgraph.insert(subgraph.to_owned(), failure);
+        // Recorded under the lock, so racing calls leave the gauge matching the last one to win.
+        self.active.record(1, &subgraph_attribute(subgraph));
+        drop(by_subgraph);
         info!(subgraph.name = subgraph, %failure, "injected failure set");
     }
 
     /// Clears the failure set for `subgraph`, if there is one.
     pub fn clear(&self, subgraph: &str) {
-        let removed = self
+        let mut by_subgraph = self
             .by_subgraph
             .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(subgraph);
-        if removed.is_some() {
+            .unwrap_or_else(PoisonError::into_inner);
+        if by_subgraph.remove(subgraph).is_some() {
+            self.active.record(0, &subgraph_attribute(subgraph));
+            drop(by_subgraph);
             info!(subgraph.name = subgraph, "injected failure cleared");
         }
     }
@@ -76,4 +97,21 @@ impl Failures {
             .map(|(subgraph, failure)| (subgraph.clone(), *failure))
             .collect()
     }
+}
+
+fn subgraph_attribute(subgraph: &str) -> [KeyValue; 1] {
+    [KeyValue::new("subgraph.name", subgraph.to_owned())]
+}
+
+/// Builds the `subgraph_mock.injected_failure.active` gauge from the currently installed global
+/// meter provider.
+fn active_gauge() -> Gauge<u64> {
+    super::meter()
+        .u64_gauge("subgraph_mock.injected_failure.active")
+        .with_description(
+            "Whether requests to this subgraph are being failed on purpose: 1 while a failure is \
+             set through the `/control/failures` endpoint, 0 after it is cleared. Reported only \
+             for subgraphs that have had a failure set.",
+        )
+        .build()
 }

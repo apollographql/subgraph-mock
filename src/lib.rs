@@ -106,6 +106,7 @@ pub async fn mock_server_loop(
         state
             .with_response_generation_duration()
             .with_cache_metrics()
+            .with_failure_metrics()
             .with_jemalloc_metrics(),
     );
     let telemetry_stack = ServiceBuilder::new()

@@ -163,6 +163,13 @@ impl State {
         self
     }
 
+    /// Rebuilds the `subgraph_mock.injected_failure.active` gauge against whichever meter provider
+    /// is currently installed.
+    pub fn with_failure_metrics(mut self) -> Self {
+        self.failures.rebuild_metrics();
+        self
+    }
+
     /// (Re)starts the `subgraph_mock.jemalloc.bytes` poller against whichever meter provider is
     /// currently installed.
     #[cfg(target_os = "linux")]
