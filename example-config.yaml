@@ -254,7 +254,8 @@ health:
   # How long the health check stays unhealthy after a failed schema hot-reload before
   # auto-recovering. Accepts human-readable durations: "30s", "5m", "1h30m".
   recovery_ttl: 30s
-  # URL path at which the health endpoint is served.
+  # URL path at which the health endpoint is served. Don't put it under /control/, where the
+  # failure control endpoint lives (see "Injecting Failures" in the README).
   path: /health
 
 # Any value except the listening port in the configuration can be

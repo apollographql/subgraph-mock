@@ -1,4 +1,4 @@
-use crate::state::State;
+use crate::state::{Failure, State};
 use http_body_util::{BodyExt, Full, combinators::BoxBody};
 use hyper::{
     Method, Request, Response, StatusCode,
@@ -9,6 +9,7 @@ use tokio::time::{Instant, sleep};
 use tower::{BoxError, Service};
 use tracing::{trace, warn};
 
+pub mod control;
 pub mod error;
 pub mod graphql;
 
@@ -21,6 +22,12 @@ where
     B::Error: Into<BoxError>,
 {
     let (parts, body) = req.into_parts();
+
+    if parts.uri.path().starts_with(control::PREFIX)
+        && matches!(parts.method, Method::GET | Method::PUT | Method::DELETE)
+    {
+        return control::handle(&parts.method, parts.uri.path(), body, &state.failures).await;
+    }
 
     if parts.method == Method::GET {
         let response = state
@@ -64,14 +71,30 @@ where
                 .unwrap_or(&config.response_generation);
             let should_emit_ftv1 = rgen_cfg.ftv1.unwrap_or(include_ftv1);
 
+            // An `http_status` failure answers before the body is parsed, the RNG is drawn or the
+            // response cache is read, so a cached response can't get through it.
+            let res = match state.failures.get(subgraph_name) {
+                Some(Failure::HttpStatus(status)) => response(
+                    StatusCode::from_u16(status)
+                        .expect("the control endpoint only accepts 400-599"),
+                    Bytes::new(),
+                ),
+                failure => {
+                    if let Some(Failure::Delay(delay)) = failure {
+                        sleep(*delay).await;
+                    }
+                    graphql::handle(
+                        body_bytes,
+                        Some(subgraph_name),
+                        state.clone(),
+                        should_emit_ftv1,
+                    )
+                    .await
+                }
+            };
+
             (
-                graphql::handle(
-                    body_bytes,
-                    Some(subgraph_name),
-                    state.clone(),
-                    should_emit_ftv1,
-                )
-                .await,
+                res,
                 config
                     .subgraph_overrides
                     .latency_generator

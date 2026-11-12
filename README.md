@@ -122,6 +122,47 @@ schemas for any requests to the subgraph-overridden endpoints. The subgraph endp
 behavioral differences, and still operate under the full provided schema for all validation and
 introspection purposes.
 
+#### Injecting Failures
+
+While the mock is running, you can make one subgraph fail and later recover, for example to open and
+close a router's circuit breaker during a load test. Send the failure to
+`/control/failures/<subgraph name>`, where the name is the one in that subgraph's `/<subgraph name>`
+route:
+
+| Request                                    | Body                                        | Response                                                 |
+| ------------------------------------------ | ------------------------------------------- | -------------------------------------------------------- |
+| `PUT /control/failures/<subgraph name>`    | `{"http_status": 503}` or `{"delay": "5s"}` | `200` with the failure set, or `400` saying what's wrong |
+| `DELETE /control/failures/<subgraph name>` | none                                        | `204`, whether or not a failure was set                  |
+| `GET /control/failures/<subgraph name>`    | none                                        | `200` with the failure, or `404` if none is set          |
+| `GET /control/failures`                    | none                                        | `200` with every failure set, keyed by subgraph name     |
+
+While a failure is set, requests to `/<subgraph name>` fail in one of two ways:
+
+- `http_status` (400-599) answers at once with that status and an empty body, even when a cached
+  response exists. An empty `PUT` body sets `{"http_status": 503}`.
+- `delay` waits that long, then answers normally. It accepts durations such as `500ms`, `5s` or
+  `1m30s`.
+
+Configured `latency` is still added in both cases. A failure stays set until you clear it; `PUT`
+replaces one already set.
+
+```sh
+curl -X PUT localhost:8080/control/failures/products -d '{"http_status": 503}'
+curl localhost:8080/control/failures   # {"products":{"http_status":503}}
+curl -X DELETE localhost:8080/control/failures/products
+```
+
+Things to know:
+
+- **The router counts some failures, not all.** Its circuit breaker counts 5xx and 429 responses as
+  failures, but not other 4xx. A `delay` counts only when it's longer than the router's subgraph
+  timeout.
+- **Each replica keeps its own failures.** A call through a load balancer reaches one replica, so
+  call each replica directly, or run a single replica.
+- **Failures aren't saved.** Restarting the mock clears them.
+- **Only `/<subgraph name>` routes can fail.** Requests to `/` are never failed.
+- **Older images don't have this endpoint**, and answer these requests with `404`.
+
 #### Non-federated Usage
 
 This mock server can also be used as a standalone GraphQL mock server without any federation

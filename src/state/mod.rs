@@ -22,6 +22,7 @@ const CACHE_SIZE_POLL_INTERVAL: Duration = Duration::from_secs(30);
 const JEMALLOC_POLL_INTERVAL: Duration = Duration::from_secs(30);
 
 mod config;
+mod failures;
 mod health;
 mod rng;
 mod schema;
@@ -29,6 +30,7 @@ mod schema;
 pub use config::Config;
 pub use config::TelemetryConfig;
 pub use config::default_port;
+pub use failures::{Failure, Failures};
 pub use health::{HealthConfig, SingleHealthEndpoint};
 pub use rng::RngSource;
 pub use schema::{FederatedSchema, SchemaError};
@@ -40,6 +42,8 @@ pub struct State {
     pub schema: Arc<RwLock<FederatedSchema>>,
     pub rng: RngSource,
     pub health_service: SingleHealthEndpoint,
+    /// Failures set through the `/control/failures` endpoint
+    pub failures: Failures,
     /// Time spent generating a response body
     pub response_generation_duration: Histogram<f64>,
     /// Count of `into_response_bytes_and_status_code` cache lookups
@@ -114,6 +118,7 @@ impl State {
             _cache_size_poll_guard: None,
             _jemalloc_poll_guard: None,
             health_service,
+            failures: Failures::default(),
             _schema_watcher: schema_watcher,
         })
     }
