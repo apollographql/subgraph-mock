@@ -90,14 +90,7 @@ where
         // default to 404
         (method, path) => {
             warn!(%method, %path, "received unexpected request");
-            let mut resp = Response::new(
-                Full::new("Not found\n".into())
-                    .map_err(|never| match never {})
-                    .boxed(),
-            );
-            *resp.status_mut() = StatusCode::NOT_FOUND;
-
-            (resp, None)
+            (not_found(), None)
         }
     };
 
@@ -108,4 +101,20 @@ where
     sleep(latency).await;
 
     Ok(res)
+}
+
+/// The response for a request no route matches.
+fn not_found() -> ByteResponse {
+    response(StatusCode::NOT_FOUND, "Not found\n")
+}
+
+/// A response with `status` and `body`, and no headers.
+fn response(status: StatusCode, body: impl Into<Bytes>) -> ByteResponse {
+    let mut resp = Response::new(
+        Full::new(body.into())
+            .map_err(|never| match never {})
+            .boxed(),
+    );
+    *resp.status_mut() = status;
+    resp
 }
