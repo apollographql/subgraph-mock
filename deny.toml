@@ -10,6 +10,8 @@ ignore = [
     # on the unmaintained `paste` crate for its stats-MIB codegen macros. No newer
     # tikv-jemalloc-ctl release drops it, and there's no safe upgrade for `paste` itself.
     "RUSTSEC-2024-0436",
+    # chrono is unmaintained and is still pulled in by apollo-configuration
+    "RUSTSEC-2026-0542",
 ]
 
 [licenses]
