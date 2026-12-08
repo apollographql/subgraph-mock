@@ -48,7 +48,7 @@ run = "cargo test"
 
 [tools]
 "cargo:cargo-deny" = "0.22.2"
-"cargo:cargo-llvm-cov" = "0.9.1"
-"cargo:typos-cli" = "1.52.2"
+"cargo:cargo-llvm-cov" = "0.9.2"
+"cargo:typos-cli" = "1.53.0"
 "cargo:dprint" = "0.66.0"
-rust = "1.100.0"
+rust = "1.100.1"
