@@ -8,6 +8,12 @@
       "rangeStrategy": "replace"
     },
     {
+      // Tools share adjacent lines in mise.toml's [tools], so separate PRs conflict whenever one merges.
+      "matchManagers": ["mise"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "mise tools (non-major)"
+    },
+    {
       // The Rust toolchain version is pinned in both .config/mise/mise.toml (CI and local dev)
       // and the Dockerfile base image. Update them together so they cannot drift apart, since
       // dependencies can require a newer rustc than the Dockerfile provides.
